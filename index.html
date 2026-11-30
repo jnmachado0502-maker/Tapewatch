@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tapewatch order flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a trader's terminal: terse, exact, quiet until the flow turns
+IDEA: the exchange tape, every print sorted by who crossed the spread
+PICTURE: a large call field beside the live price; candles whose volume splits buyers from sellers
+COLOUR and TYPE: green-black ground, buy green, sell red, slate for wait; Inter Tight over Inter, tabular figures
+LAYOUT: bar, price | window | call, wide chart, tape | pressure + record, notes */
+:root{color-scheme:light dark;--bg:light-dark(#eef2f0,#0c1210);--panel:light-dark(#ffffff,#131b18);--line:light-dark(#d9e1dd,#223029);--ink:light-dark(#0e1915,#e6eee9);--mute:light-dark(#5a6a63,#86978f);--buy:light-dark(#0b8f59,#2fd38a);--sell:light-dark(#d23434,#ff6464);--wait:light-dark(#53625c,#9fb0a8);--buyf:light-dark(#0b8f59,#14432f);--sellf:light-dark(#c62f2f,#4a1b1b);--waitf:light-dark(#3d4a45,#1f2a26)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1,h2,.big,.callw,.mid{font-family:"Inter Tight",Inter,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--buy);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px max(4vw,14px);border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:8px;font:700 19px "Inter Tight",sans-serif;margin-right:auto}
+.coins{display:flex;gap:6px;flex-wrap:wrap}
+.coins button,.seg button,#snd{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:transparent;font-weight:600;font-size:14px}
+.coins button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.feeds{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);width:100%}
+.feeds span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--mute);opacity:.5}
+.feeds .live::before{background:var(--buy);opacity:1}.feeds .off::before{background:var(--sell);opacity:.8}
+.demo{margin:14px max(4vw,14px) 0;padding:10px 14px;border-radius:10px;border:1px dashed var(--mute);font-size:14px;color:var(--mute)}
+main{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 40px}
+.top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr);gap:14px}
+.card,.px,.win,.call,.chartcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.lbl{font-size:13px;color:var(--mute);font-weight:500}
+.big{font-size:clamp(34px,5.4vw,52px);font-weight:800;line-height:1.05;margin:6px 0 4px;white-space:nowrap}
+.sub{font-size:13px;color:var(--mute)}
+.mid{font-size:32px;font-weight:700;margin-right:6px}
+.wrow{margin:4px 0 8px}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:3px 0;border-top:1px solid var(--line)}
+.kv>span{color:var(--mute)}.kv b{white-space:nowrap}
+.prog{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}.prog i{display:block;height:100%;background:var(--ink);width:0}
+.call{color:#fff;border:0;transition:background .4s}
+.call.buy{background:var(--buyf)}.call.sell{background:var(--sellf)}.call.wait{background:var(--waitf)}
+.call .lbl,.call .sub{color:rgba(255,255,255,.75)}
+.callw{font-size:clamp(46px,7vw,72px);font-weight:800;line-height:1;margin:8px 0 10px;letter-spacing:-.01em}
+.why{font-size:14px;line-height:1.4}
+.up{color:var(--buy)}.dn{color:var(--sell)}
+.kal{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kv2{font:700 clamp(24px,3.4vw,32px)/1.1 "Inter Tight",sans-serif;margin:6px 0 12px}
+.kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px 16px}
+.ks{border-top:1px solid var(--line);padding-top:8px}.ks span{display:block;font-size:13px;color:var(--mute)}.ks b{font-size:18px;white-space:nowrap}
+.ks small{display:block;font-size:12px;color:var(--mute)}
+.chartcard{margin-top:14px}
+.chead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin:0 3px 0 6px}.sw.b{background:var(--buy)}.sw.s{background:var(--sell)}
+.fig{position:relative;min-height:340px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}
+.seg{display:flex;gap:4px}.seg button{min-height:34px;padding:0 10px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-size:12px;color:var(--mute);font-weight:500;text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
+td{padding:4px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+tr.big1 td{font-weight:700}
+.tapebox{height:420px;overflow:hidden}
+.m{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:10px 0}
+.m span{font-size:14px;color:var(--mute)}.m b{text-align:right;white-space:nowrap}
+.track{grid-column:1/-1;height:10px;border-radius:5px;background:var(--line);overflow:hidden}.track i{display:block;height:100%;border-radius:5px;transition:width .5s}
+.rec{list-style:none;margin:0;padding:0;font-size:14px}
+.rec li{display:grid;grid-template-columns:4.5em 4.4em minmax(0,1fr) auto;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center}
+.tag{font-weight:700;font-size:12px;padding:2px 6px;border-radius:5px;color:#fff;text-align:center}
+.tag.BUY{background:var(--buy)}.tag.SELL{background:var(--sell)}
+.empty{color:var(--mute);font-size:14px;padding:8px 0}
+.notes{margin-top:22px;max-width:760px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px}
+summary{font-weight:600;cursor:pointer;min-height:28px}
+.f{font-family:"Inter Tight",sans-serif;background:var(--bg);padding:8px 12px;border-radius:8px;margin:8px 0;overflow-x:auto;white-space:nowrap}
+.fine{font-size:13px;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,200px);visibility:hidden;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;transition:transform .3s;z-index:9;max-width:92vw}
+.toast.on{transform:translate(-50%,0);visibility:visible}
+#pal{position:absolute;width:0;height:0;overflow:hidden}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.call{grid-column:1/-1;order:-1}.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.top{grid-template-columns:minmax(0,1fr)}.fig{min-height:280px}table{font-size:13px}.tapebox{height:330px}.hv{display:none}}
+@media(prefers-reduced-motion:reduce){.call,.track i,.toast{transition:none}}
+</style></head><body>
+<header class="bar">
+  <div class="brand"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="9" width="4" height="11" rx="1" fill="var(--sell)"/><rect x="9" y="4" width="4" height="16" rx="1" fill="var(--buy)"/><rect x="16" y="2" width="4" height="18" rx="1" fill="var(--buy)"/></svg>Tapewatch</div>
+  <nav class="coins" id="coins" aria-label="Ticker"></nav>
+  <div class="feeds" id="feeds"></div>
+</header>
+<div class="demo" id="demo" hidden><b>Demo feed.</b> This preview can't reach the exchanges, so it's running on simulated trades. Open the downloaded file in a normal browser (Chrome, Safari, Firefox) and it connects to the live exchange feeds by itself.</div>
+<main>
+<section class="top">
+  <div class="px">
+    <div class="lbl"><span id="sym">BTC</span> · <span id="mode">connecting…</span></div>
+    <div class="big" id="price">—</div>
+    <div class="sub" id="chg">Waiting for the first trade</div>
+  </div>
+  <div class="win">
+    <div class="lbl">15-minute window (Polymarket / Kalshi style)</div>
+    <div class="wrow"><span class="mid" id="left">--:--</span><span class="sub">left</span></div>
+    <div class="kv"><span>Window open</span><b id="wopen">—</b></div>
+    <div class="kv"><span>Now vs open</span><b id="wdiff">—</b></div>
+    <div class="prog"><i id="prog"></i></div>
+  </div>
+  <div class="call wait" id="call" aria-live="polite">
+    <div class="lbl">Flow call</div>
+    <div class="callw" id="callw">WAIT</div>
+    <div class="why" id="why">Gathering trades…</div>
+    <div class="sub" id="since"></div>
+  </div>
+</section>
+<section class="kal" aria-live="polite">
+  <div class="chead"><b>Kalshi settlement tracker</b><span class="sub">Kalshi settles on the average of the 60 s before close vs the 60 s before open. Rebuilt here from Coinbase + Kraken.</span></div>
+  <div class="kv2" id="kv">Waiting for data…</div>
+  <div class="kgrid">
+    <div class="ks"><span>Target: 60 s avg before open</span><b id="kT">—</b><small id="kTs"></small></div>
+    <div class="ks"><span>Index now (CB + KR)</span><b id="kI">—</b></div>
+    <div class="ks"><span>Trailing 60 s average</span><b id="kA">—</b></div>
+    <div class="ks"><span>Live index lead over average</span><b id="kL">—</b><small>Where the average is heading next</small></div>
+    <div class="ks"><span>Projected settle average</span><b id="kP">—</b><small id="kPs"></small></div>
+    <div class="ks"><span>Final minute</span><b id="kF">—</b><small id="kFs"></small></div>
+  </div>
+  <div class="prog"><i id="kbar"></i></div>
+</section>
+<section class="chartcard">
+  <div class="chead"><b>1-minute candles</b><span class="sub">Volume: <i class="sw b"></i>aggressive buys <i class="sw s"></i>aggressive sells · dashed = window open · dotted = Kalshi target · faint lines = 15-min boundaries</span></div>
+  <div class="fig" id="fig"><canvas id="cv"></canvas></div>
+</section>
+<section class="grid">
+  <div class="card">
+    <div class="chead"><b>Tape</b><div class="seg" id="filt"></div></div>
+    <div class="tapebox"><table><thead><tr><th>Time</th><th>Side</th><th>Price</th><th>Size</th><th class="hv">Venue</th></tr></thead><tbody id="tape"></tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="chead"><b>Last 30 seconds</b><button id="snd" aria-pressed="false">Alerts off</button></div>
+    <div id="meters"></div>
+    <div class="chead" style="margin-top:20px"><b>Track record</b><span class="sub" id="hit"></span></div>
+    <div class="sub" style="margin-bottom:6px">Each call is checked 60 seconds later: did price move its way?</div>
+    <ol class="rec" id="rec"></ol>
+  </div>
+</section>
+<section class="notes">
+  <details open><summary>How the call works</summary>
+    <p>Every trade has an aggressor: someone who crossed the spread. If a buyer lifted the ask, it's an <b class="up">aggressive buy</b>; if a seller hit the bid, an <b class="dn">aggressive sell</b>. Exchanges label this on each print, so we just count dollars on each side.</p>
+    <p>Over the last 30 s we add up buy dollars <i>B</i> and sell dollars <i>S</i>, then compare each to its own 5-minute average pace:</p>
+    <div class="f">buy pace = B₃₀ ÷ (average B per 30 s over 5 min) · imbalance = (B − S) ÷ (B + S)</div>
+    <p><b>UP</b> when imbalance &gt; +15%, buyers are above their usual pace (&gt;1.1×), and clearly faster than sellers (1.25×). <b>DOWN</b> is the mirror image: sellers in control. Otherwise <b>WAIT</b>. UP means buyers are pushing right now, not that the window is guaranteed to close up. A new call must hold for 3 seconds in a row before it shows, so one big print can't flip it.</p>
+    <p>Why compare to the recent average? $2M of buying is huge at 3 a.m. and ordinary during the US open. Pace measures "busier than normal", which is the part that moves price.</p>
+  </details>
+  <details open><summary>Reading the Kalshi averages</summary>
+    <p>Kalshi's 15-minute crypto markets compare two one-minute averages of CF Benchmarks' BRTI index: the 60 seconds before the window closes against the 60 seconds before it opened. Up wins if the closing average is at least the opening one.</p>
+    <p>An average always trails the live price. When the index moves fast, the "lead" box shows how far the average is still going to travel. In the final minute, every second that passes is locked into the result. The tracker adds the locked seconds to the live index for the rest, and tells you exactly what the index would have to average to flip the outcome.</p>
+    <div class="f">projected = (locked sum + seconds left × index now) ÷ 60 · flip price = (60 × target − locked sum) ÷ seconds left</div>
+    <p>With 10 seconds left and 50 locked, the flip price is usually far away: one second of index moves it by only 1/60 of its distance. That is where reading the average beats watching a chart.</p>
+  </details>
+  <details><summary>Honest limits</summary>
+    <p>This reads buying and selling pressure right now. It doesn't predict where price ends up. Pressure can reverse in seconds, and large players can hide size with passive orders that never show as aggressive trades.</p>
+    <p>The Kalshi tracker approximates BRTI with Coinbase and Kraken prices sampled once per second. BRTI uses more venues and its own method, so expect small differences; you need the page open for the minute before a window starts to get a measured target. Other traders can compute the same averages, so this is a faster read, not a guaranteed edge.</p>
+    <p>Polymarket's 15-minute markets settle on their own reference price, so "window open" here is the first trade this page saw in the window (marked ≈ if you joined late). Treat it as close, not exact.</p>
+    <p>Feeds: Coinbase, Kraken, Binance spot and perps, Bybit, OKX public trade streams. Some are blocked in certain countries, including Binance and Bybit in the US; the page simply uses whichever connect. No account, keys, or trading. Not financial advice.</p>
+  </details>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<div id="pal" aria-hidden="true"><span id="cB" style="color:var(--buy)"></span><span id="cS" style="color:var(--sell)"></span><span id="cI" style="color:var(--ink)"></span><span id="cM" style="color:var(--mute)"></span><span id="cL" style="color:var(--line)"></span><span id="cP" style="color:var(--panel)"></span></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const COINS={BTC:{d:2,demo:95000},ETH:{d:2,demo:3300},SOL:{d:2,demo:180},XRP:{d:4,demo:2.2},DOGE:{d:5,demo:.3}};
+const FEEDS=[
+ {id:'coinbase',ab:'CB',name:'Coinbase',url:()=>'wss://ws-feed.exchange.coinbase.com',sub:b=>({type:'subscribe',product_ids:[b+'-USD'],channels:['matches']}),parse:m=>m.type==='match'?[[+m.price,+m.size,m.side==='sell'?1:-1]]:[]},
+ {id:'kraken',ab:'KR',name:'Kraken',url:()=>'wss://ws.kraken.com/v2',sub:b=>({method:'subscribe',params:{channel:'trade',symbol:[b+'/USD']}}),ping:{method:'ping'},parse:m=>m.channel==='trade'&&m.data?m.data.map(d=>[+d.price,+d.qty,d.side==='buy'?1:-1]):[]},
+ {id:'binance',ab:'BN',name:'Binance spot',url:b=>`wss://stream.binance.com:9443/ws/${b.toLowerCase()}usdt@trade`,parse:m=>m.e==='trade'?[[+m.p,+m.q,m.m?-1:1]]:[]},
+ {id:'binancef',ab:'BNF',name:'Binance perps',url:b=>`wss://fstream.binance.com/ws/${b.toLowerCase()}usdt@aggTrade`,parse:m=>m.e==='aggTrade'?[[+m.p,+m.q,m.m?-1:1]]:[]},
+ {id:'bybit',ab:'BY',name:'Bybit',url:()=>'wss://stream.bybit.com/v5/public/spot',sub:b=>({op:'subscribe',args:['publicTrade.'+b+'USDT']}),ping:{op:'ping'},parse:m=>m.topic&&m.data?m.data.map(d=>[+d.p,+d.v,d.S==='Buy'?1:-1]):[]},
+ {id:'okx',ab:'OKX',name:'OKX',url:()=>'wss://ws.okx.com:8443/ws/v5/public',sub:b=>({op:'subscribe',args:[{channel:'trades',instId:b+'-USDT'}]}),ping:'ping',parse:m=>m.arg&&m.data?m.data.map(d=>[+d.px,+d.sz,d.side==='buy'?1:-1]):[]}
+];
+const LBL={BUY:'UP',SELL:'DOWN',WAIT:'WAIT'};
+const PRI=['coinbase','binance','kraken','bybit','okx','binancef','SIM'];
+const AB=Object.fromEntries(FEEDS.map(f=>[f.id,f.ab]));AB.SIM='SIM';
+const FILTERS=[[0,'All'],[1e4,'≥ $10k'],[1e5,'≥ $100k']];
+let coin='BTC',gen=0,socks=[],status={},trades=[],candles=new Map(),lastPx={},lastPxT={},price=null,mode='connecting',demoTimer=null,dp=0,regime=0;
+let secs=new Map(),kTarget=null;
+let winStart=0,winOpen=null,winApprox=false,call='WAIT',pending=null,pendN=0,callSince=Date.now(),firstT=0,record=[],tapeQ=[],tapeDirty=false,minN=1e4,sound=false,actx=null,stats=null;
+try{const s=localStorage.getItem('tw-coin');if(COINS[s])coin=s;const f=+localStorage.getItem('tw-filt');if(FILTERS.some(x=>x[0]===f))minN=f}catch(e){}
+const fmt=p=>p==null?'—':'$'+p.toLocaleString('en-US',{minimumFractionDigits:COINS[coin].d,maximumFractionDigits:COINS[coin].d});
+const money=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(1)+'k':'$'+n.toFixed(0);
+const hms=t=>new Date(t).toLocaleTimeString('en-US',{hour12:false});
+const dur=ms=>{const s=Math.floor(ms/1e3);return s<60?s+'s':Math.floor(s/60)+'m '+(s%60)+'s'};
+const recKey=()=>'tw-rec-'+coin;
+function loadRec(){try{return JSON.parse(localStorage.getItem(recKey())||'[]').filter(r=>r&&r.call&&typeof r.p0==='number').slice(0,50)}catch(e){return[]}}
+function saveRec(){if(mode!=='live')return;try{localStorage.setItem(recKey(),JSON.stringify(record.slice(0,50)))}catch(e){}}
+function openFeed(f,g){
+  let ws;try{ws=new WebSocket(f.url(coin))}catch(e){status[f.id]='off';return}
+  socks.push(ws);
+  ws.onopen=()=>{if(f.sub)ws.send(JSON.stringify(f.sub(coin)));if(f.ping)ws._pi=setInterval(()=>{try{ws.send(typeof f.ping==='string'?f.ping:JSON.stringify(f.ping))}catch(e){}},20000)};
+  ws.onmessage=e=>{if(g!==gen)return;let m;try{m=JSON.parse(e.data)}catch(x){return}let rows;try{rows=f.parse(m)}catch(x){return}
+    for(const r of rows)if(r[0]>0&&r[1]>0){status[f.id]='live';f.fails=0;addTrade(r[0],r[1],r[2],f.id)}};
+  ws.onerror=()=>{if(status[f.id]!=='live')status[f.id]='off'};
+  ws.onclose=()=>{clearInterval(ws._pi);if(ws._dead||g!==gen)return;status[f.id]='off';f.fails=(f.fails||0)+1;setTimeout(()=>{if(g===gen)openFeed(f,g)},Math.min(60000,3000*2**f.fails))};
+}
+async function seed(g){
+  try{const r=await fetch(`https://api.exchange.coinbase.com/products/${coin}-USD/candles?granularity=60`);if(!r.ok)return;const a=await r.json();if(g!==gen||!Array.isArray(a))return;
+    for(const row of a.slice(0,120)){const [t,l,h,o,c]=row.map(Number);const k=Math.floor(t/60);if(!candles.has(k)&&o>0)candles.set(k,{o,h,l,c,bv:0,sv:0})}}catch(e){}
+}
+function start(c){
+  coin=c;gen++;const g=gen;try{localStorage.setItem('tw-coin',c)}catch(e){}
+  socks.forEach(w=>{w._dead=true;try{w.close()}catch(e){}});socks=[];clearInterval(demoTimer);demoTimer=null;
+  trades=[];candles.clear();secs.clear();kTarget=null;lastPx={};lastPxT={};price=null;winStart=0;winOpen=null;call='WAIT';pending=null;pendN=0;callSince=Date.now();firstT=0;tapeQ=[];tapeDirty=true;stats=null;mode='connecting';
+  record=loadRec();$('demo').hidden=true;
+  FEEDS.forEach(f=>{f.fails=0;status[f.id]='conn';openFeed(f,g)});seed(g);
+  setTimeout(()=>{if(g===gen&&mode==='connecting')startDemo()},6000);
+  renderCoins();renderFeeds();tick();
+}
+function startDemo(){
+  mode='demo';$('demo').hidden=false;const keys=[...candles.keys()].sort((a,b)=>a-b);
+  dp=keys.length?candles.get(keys[keys.length-1]).c:COINS[coin].demo;candles.clear();secs.clear();record=[];
+  demoTimer=setInterval(()=>{
+    if(Math.random()<.008)regime=[-1,0,0,1][Math.floor(Math.random()*4)];
+    const n=Math.floor(Math.random()*(regime?4:3));
+    for(let i=0;i<n;i++){const s=Math.random()<.5+.17*regime?1:-1;let usd=Math.exp(Math.random()*3.4+6);if(Math.random()<.02)usd*=15;
+      dp*=1+s*Math.sqrt(usd)*1.3e-7+(Math.random()-.5)*6e-6;addTrade(dp,usd/dp,s,'SIM')}
+  },150);
+}
+function goLive(){if(mode==='demo'){clearInterval(demoTimer);demoTimer=null;trades=[];candles.clear();secs.clear();winOpen=null;winStart=0;firstT=0;tapeQ=[];record=loadRec();seed(gen)}mode='live';$('demo').hidden=true}
+function comp(now){const v=['coinbase','kraken'].filter(id=>lastPxT[id]&&now-lastPxT[id]<1e4).map(id=>lastPx[id]);return v.length?v.reduce((a,b)=>a+b,0)/v.length:price}
+function avgR(a,b){let s=0,n=0;for(let k=a;k<b;k++){const v=secs.get(k);if(v!=null){s+=v;n++}}return{s,n,a:n?s/n:null}}
+function kalshi(now){
+  const s0=winStart/1e3,e0=s0+900,ns=Math.floor(now/1e3),c=comp(now),pre=avgR(s0-60,s0);let T=null,src='';
+  if(pre.n>=45){T=pre.a;src=pre.n+'/60 s sampled live'}else{const k=candles.get(winStart/6e4-1);if(k){T=(k.o+k.h+k.l+k.c)/4;src='≈ from the 1-min candle (joined late)'}}
+  const tr=avgR(ns-59,ns+1),fin=now>=(e0-60)*1e3;let P=null,need=null,r=0,lk=null;
+  if(c!=null){if(fin){lk=avgR(e0-60,ns+1);r=Math.max(0,e0-ns-1);P=(lk.s+r*c)/(lk.n+r||1);if(T!=null&&r>0)need=(T*(lk.n+r)-lk.s)/r}else P=c}
+  return{T,src,c,tr,lead:c!=null&&tr.n>=20?c-tr.a:null,fin,P,need,r,lk,e0};
+}
+function primary(now){for(const id of PRI)if(lastPxT[id]&&now-lastPxT[id]<15000)return id;return null}
+function updWin(now){const ws=Math.floor(now/9e5)*9e5;if(ws!==winStart){winStart=ws;const c=candles.get(ws/6e4);winOpen=c?c.o:null;winApprox=false}}
+function addTrade(p,q,s,ex){
+  if(ex!=='SIM'){if(mode!=='live')goLive()}else if(mode!=='demo')return;
+  const now=Date.now(),n=p*q;trades.push({t:now,p,s,n,ex});if(!firstT)firstT=now;lastPx[ex]=p;lastPxT[ex]=now;
+  const k=Math.floor(now/6e4);let c=candles.get(k);
+  if(primary(now)===ex){price=p;updWin(now);
+    if(!c){c={o:p,h:p,l:p,c:p,bv:0,sv:0};candles.set(k,c)}else{c.h=Math.max(c.h,p);c.l=Math.min(c.l,p);c.c=p}
+    if(winOpen==null){winOpen=p;winApprox=now-winStart>5000}}
+  if(c){if(s>0)c.bv+=n;else c.sv+=n}
+  if(n>=minN){tapeQ.unshift({t:now,p,s,n,ex});if(tapeQ.length>60)tapeQ.length=60;tapeDirty=true}
+}
+function compute(now){
+  let B=0,S=0,B5=0,S5=0,n30=0;
+  for(const t of trades){const a=now-t.t;if(a<=3e5){if(t.s>0)B5+=t.n;else S5+=t.n}if(a<=3e4){n30++;if(t.s>0)B+=t.n;else S+=t.n}}
+  const span=Math.min(3e5,now-firstT),per=Math.max(span/3e4,1),bb=B5/per,sb=S5/per;
+  const bp=bb>0?B/bb:0,sp=sb>0?S/sb:0,imb=B+S>0?(B-S)/(B+S):0,ready=span>=6e4&&n30>=10;
+  let target='WAIT';
+  if(ready){if(imb>.15&&bp>1.1&&bp>sp*1.25)target='BUY';else if(imb<-.15&&sp>1.1&&sp>bp*1.25)target='SELL'}
+  return{B,S,bp,sp,imb,ready,target,n30,span};
+}
+function flip(to,now){
+  call=to;callSince=now;const cls=to.toLowerCase();$('call').className='call '+cls;
+  if(to!=='WAIT'&&price!=null){record.unshift({t:now,call:to,p0:price,res:null});record=record.slice(0,50);saveRec()}
+  toast(`${coin} flow flipped to ${LBL[to]}${price!=null?' at '+fmt(price):''}`);
+  if(sound){try{const o=actx.createOscillator(),gn=actx.createGain();o.frequency.value=to==='BUY'?880:to==='SELL'?330:550;gn.gain.setValueAtTime(.15,actx.currentTime);gn.gain.exponentialRampToValueAtTime(.001,actx.currentTime+.35);o.connect(gn).connect(actx.destination);o.start();o.stop(actx.currentTime+.35)}catch(e){}
+    try{if(document.hidden&&window.Notification&&Notification.permission==='granted')new Notification('Tapewatch',{body:`${coin}: ${LBL[to]}`})}catch(e){}}
+}
+let tt;function toast(m){const el=$('toast');el.textContent=m;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2600)}
+function tick(){
+  const now=Date.now();
+  trades=trades.filter(t=>now-t.t<=3.1e5);
+  const keys=[...candles.keys()].sort((a,b)=>a-b);for(const k of keys.slice(0,Math.max(0,keys.length-150)))candles.delete(k);
+  const cut=Math.floor(now/1e3)-1300;for(const k of secs.keys())if(k<cut)secs.delete(k);
+  updWin(now);stats=compute(now);
+  if(stats.target===call){pending=null;pendN=0}else if(stats.target===pending){if(++pendN>=3){flip(stats.target,now);pending=null;pendN=0}}else{pending=stats.target;pendN=1}
+  let ch=false;for(const r of record)if(r.res==null&&price!=null&&now-r.t>=6e4){r.p1=price;r.res=r.p1===r.p0?'flat':(r.call==='BUY')===(r.p1>r.p0)?'hit':'miss';ch=true}
+  if(ch)saveRec();
+  renderTop(now);renderKal(now);renderMeters();renderRec();renderFeeds();draw();
+}
+function renderCoins(){
+  $('coins').innerHTML=Object.keys(COINS).map(c=>`<button data-c="${c}" aria-pressed="${c===coin}">${c}</button>`).join('');
+  $('filt').innerHTML=FILTERS.map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===minN}">${l}</button>`).join('');
+  $('sym').textContent=coin;
+}
+function renderFeeds(){$('feeds').innerHTML=FEEDS.map(f=>`<span class="${status[f.id]||''}" title="${status[f.id]==='live'?'receiving trades':status[f.id]==='off'?'unreachable from here':'connecting'}">${f.name}</span>`).join('')}
+function renderTop(now){
+  $('mode').textContent=mode==='live'?'live · '+FEEDS.filter(f=>status[f.id]==='live').length+' feeds':mode==='demo'?'demo feed':'connecting…';
+  $('price').textContent=fmt(price);
+  const k5=candles.get(Math.floor(now/6e4)-5);
+  if(price!=null&&k5){const d=price-k5.o,pc=d/k5.o*100;$('chg').innerHTML=`<span class="${d>=0?'up':'dn'}">${d>=0?'+':'−'}${fmt(Math.abs(d)).slice(0)} (${d>=0?'+':'−'}${Math.abs(pc).toFixed(3)}%)</span> last 5 min`}
+  else $('chg').textContent=price==null?'Waiting for the first trade':'Change appears after 5 min of data';
+  const left=winStart+9e5-now;$('left').textContent=`${Math.floor(left/6e4)}:${String(Math.floor(left%6e4/1e3)).padStart(2,'0')}`;
+  $('prog').style.width=((now-winStart)/9e5*100).toFixed(1)+'%';
+  $('wopen').textContent=winOpen==null?'—':(winApprox?'≈ ':'')+fmt(winOpen);
+  if(winOpen!=null&&price!=null){const d=price-winOpen;$('wdiff').innerHTML=`<span class="${d>=0?'up':'dn'}">${d>=0?'Up':'Down'} ${fmt(Math.abs(d))} (${(Math.abs(d)/winOpen*100).toFixed(3)}%)</span>`}else $('wdiff').textContent='—';
+  $('callw').textContent=LBL[call];
+  const s=stats;
+  $('why').textContent=!s||!s.ready?(mode==='connecting'?'Connecting to exchanges…':`Learning the normal pace… ${Math.max(0,Math.ceil((6e4-(s?s.span:0))/1e3))}s`):
+    `Buyers ${s.bp.toFixed(1)}× their 5-min pace, sellers ${s.sp.toFixed(1)}×. Imbalance ${s.imb>=0?'+':'−'}${Math.abs(s.imb*100).toFixed(0)}%.`+(pending&&pending!==call?` Leaning ${LBL[pending]}…`:'');
+  $('since').textContent=`Since ${hms(callSince)} · held ${dur(now-callSince)}`;
+}
+function sgn(d){return(d>=0?'+':'−')+fmt(Math.abs(d))}
+function renderKal(now){
+  const K=kalshi(now);kTarget=K.T;const cls=d=>d>=0?'up':'dn',set=(id,t,c)=>{const e=$(id);e.textContent=t;e.className=c||''};
+  set('kT',K.T==null?'—':fmt(K.T));$('kTs').textContent=K.T==null?'Needs the minute before open':K.src;
+  set('kI',K.c==null?'—':fmt(K.c));set('kA',K.tr.n?fmt(K.tr.a):'—');
+  set('kL',K.lead==null?'—':sgn(K.lead),K.lead==null?'':cls(K.lead));
+  if(K.P!=null&&K.T!=null){const d=K.P-K.T;set('kP',fmt(K.P));$('kPs').textContent=(K.fin?'Locked seconds + live index for the rest':'If the index holds here')+' · '+(d>=0?'above':'below')+' target by '+fmt(Math.abs(d));
+    const kv=$('kv');kv.textContent=`Projected ${d>=0?'UP':'DOWN'} by ${fmt(Math.abs(d))}`;kv.className='kv2 '+cls(d)}
+  else{set('kP',K.P==null?'—':fmt(K.P));$('kPs').textContent=K.P==null?'':'Target not measured yet';$('kv').textContent='Waiting for data…';$('kv').className='kv2'}
+  if(K.fin&&K.lk){set('kF',`${K.lk.n}/60 s locked`);$('kFs').textContent=K.need!=null?`To flip, the index must average ${fmt(K.need)} for the last ${K.r}s (${sgn(K.need-K.c)} from now)`:'Settling…';$('kbar').style.width=(Math.min(60,60-K.r)/60*100).toFixed(1)+'%'}
+  else{const l=K.e0*1e3-6e4-now;set('kF','Starts in '+Math.floor(l/6e4)+':'+String(Math.floor(l%6e4/1e3)).padStart(2,'0'));$('kFs').textContent='Averaging window = last 60 s before close';$('kbar').style.width='0%'}
+}
+function renderMeters(){
+  const s=stats||{B:0,S:0,bp:0,sp:0,imb:0},mx=Math.max(s.B,s.S,1),row=(l,v,w,col)=>`<div class="m"><span>${l}</span><b>${v}</b><div class="track"><i style="width:${Math.min(100,w*100).toFixed(1)}%;background:${col}"></i></div></div>`;
+  $('meters').innerHTML=row('Aggressive buys',money(s.B),s.B/mx,'var(--buy)')+row('Aggressive sells',money(s.S),s.S/mx,'var(--sell)')+
+   row('Buy pace vs 5-min avg',s.bp.toFixed(2)+'×',s.bp/3,'var(--buy)')+row('Sell pace vs 5-min avg',s.sp.toFixed(2)+'×',s.sp/3,'var(--sell)')+
+   `<div class="m"><span>Imbalance</span><b class="${s.imb>=0?'up':'dn'}">${s.imb>=0?'+':'−'}${Math.abs(s.imb*100).toFixed(0)}%</b><div class="track" style="position:relative"><i style="position:absolute;left:${s.imb>=0?50:50+s.imb*50}%;width:${Math.abs(s.imb)*50}%;background:${s.imb>=0?'var(--buy)':'var(--sell)'}"></i></div></div>`;
+}
+function renderRec(){
+  const done=record.filter(r=>r.res==='hit'||r.res==='miss'),hits=done.filter(r=>r.res==='hit').length;
+  $('hit').textContent=done.length?`${hits}/${done.length} right · ${(hits/done.length*100).toFixed(0)}%`+(mode==='demo'?' (demo)':''):'';
+  $('rec').innerHTML=record.length?record.slice(0,8).map(r=>`<li><span>${hms(r.t).slice(0,5)}</span><span class="tag ${r.call}">${LBL[r.call]}</span><span>${fmt(r.p0)} → ${r.p1!=null?fmt(r.p1):'…'}</span><b class="${r.res==='hit'?'up':r.res==='miss'?'dn':''}">${r.res==null?'checking':r.res==='hit'?'✓':r.res==='miss'?'✗':'flat'}</b></li>`).join(''):'<li class="empty" style="display:block">No calls yet. The first UP or DOWN call will appear here.</li>';
+}
+function renderTape(){if(!tapeDirty)return;tapeDirty=false;
+  $('tape').innerHTML=tapeQ.length?tapeQ.slice(0,40).map(t=>`<tr class="${t.n>=1e5?'big1':''}"><td>${hms(t.t)}</td><td class="${t.s>0?'up':'dn'}">${t.s>0?'Buy':'Sell'}</td><td>${fmt(t.p)}</td><td class="${t.s>0?'up':'dn'}">${money(t.n)}</td><td class="hv">${AB[t.ex]}</td></tr>`).join(''):`<tr><td colspan="5" class="empty">Waiting for trades${minN?' of '+money(minN)+' or more':''}…</td></tr>`}
+const cv=$('cv'),fig=$('fig');
+function draw(){
+  const W=fig.clientWidth,H=fig.clientHeight;if(!W||!H)return;const dpr=window.devicePixelRatio||1;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
+  const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);
+  const col=id=>getComputedStyle($(id)).color,cB=col('cB'),cS=col('cS'),cI=col('cI'),cM=col('cM'),cL=col('cL'),cP=col('cP');
+  const narrow=W<520,padR=narrow?76:88,slot=narrow?7:10,keys=[...candles.keys()].sort((a,b)=>a-b),n=Math.min(keys.length,Math.floor((W-padR-6)/slot)),ks=keys.slice(-n);
+  x.font=(narrow?'11px':'12px')+' Inter,sans-serif';
+  if(!ks.length){x.fillStyle=cM;x.font='15px Inter,sans-serif';x.fillText('Candles build up as trades arrive…',16,H/2);return}
+  const ph=H*.68,vt=H*.74,vh=H*.24;let lo=Infinity,hi=-Infinity,vmax=0;
+  for(const k of ks){const c=candles.get(k);lo=Math.min(lo,c.l);hi=Math.max(hi,c.h);vmax=Math.max(vmax,c.bv+c.sv)}
+  for(const v of [winOpen,kTarget])if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+  const pad=(hi-lo)*.08||hi*5e-4;lo-=pad;hi+=pad;const y=p=>8+(hi-p)/(hi-lo)*(ph-8),X=i=>W-padR-(ks.length-i)*slot;
+  x.strokeStyle=cL;x.lineWidth=1;x.fillStyle=cM;x.textAlign='left';
+  const near=p=>[winOpen,price,kTarget].some(v=>v!=null&&Math.abs(y(v)-y(p))<20);
+  for(let i=0;i<=3;i++){const p=lo+(hi-lo)*(i+.5)/4,yy=Math.round(y(p))+.5;x.beginPath();x.moveTo(0,yy);x.lineTo(W-padR,yy);x.stroke();if(!near(p))x.fillText(fmt(p).replace('$',''),W-padR+6,yy+4)}
+  ks.forEach((k,i)=>{if(k%15===0){const xx=Math.round(X(i))+.5;x.globalAlpha=.6;x.beginPath();x.moveTo(xx,0);x.lineTo(xx,H);x.stroke();x.globalAlpha=1;if(!narrow){x.fillStyle=cM;x.fillText(new Date(k*6e4).toTimeString().slice(0,5),xx+3,vt-4)}}});
+  ks.forEach((k,i)=>{const c=candles.get(k),cx=X(i)+slot/2,bw=Math.max(3,slot*.62),up=c.c>=c.o;x.fillStyle=x.strokeStyle=up?cB:cS;
+    x.beginPath();x.moveTo(Math.round(cx)+.5,y(c.h));x.lineTo(Math.round(cx)+.5,y(c.l));x.stroke();
+    const t=y(Math.max(c.o,c.c)),b=y(Math.min(c.o,c.c));x.fillRect(cx-bw/2,t,bw,Math.max(1,b-t));
+    if(vmax>0){const base=vt+vh,hb=c.bv/vmax*vh,hs=c.sv/vmax*vh;x.fillStyle=cB;x.fillRect(cx-bw/2,base-hb,bw,hb);x.fillStyle=cS;x.fillRect(cx-bw/2,base-hb-hs,bw,hs)}});
+  const tag=(p,bg,fg,txt)=>{const yy=y(p);x.fillStyle=bg;x.fillRect(W-padR+2,yy-9,padR-4,18);x.fillStyle=fg;x.fillText(txt,W-padR+6,yy+4)};
+  if(winOpen!=null){const yy=Math.round(y(winOpen))+.5;x.setLineDash([5,4]);x.strokeStyle=cI;x.beginPath();x.moveTo(0,yy);x.lineTo(W-padR,yy);x.stroke();x.setLineDash([]);tag(winOpen,cI,cP,fmt(winOpen).replace('$',''))}
+  if(kTarget!=null){const yy=Math.round(y(kTarget))+.5;x.setLineDash([1,3]);x.lineWidth=2;x.strokeStyle=cM;x.beginPath();x.moveTo(0,yy);x.lineTo(W-padR,yy);x.stroke();x.setLineDash([]);x.lineWidth=1;if(winOpen==null||Math.abs(y(kTarget)-y(winOpen))>18)tag(kTarget,cM,cP,fmt(kTarget).replace('$',''))}
+  if(price!=null){const yy=Math.round(y(price))+.5,up=winOpen==null||price>=winOpen;x.strokeStyle=up?cB:cS;x.globalAlpha=.5;x.beginPath();x.moveTo(0,yy);x.lineTo(W-padR,yy);x.stroke();x.globalAlpha=1;if(winOpen==null||Math.abs(y(price)-y(winOpen))>18)tag(price,up?cB:cS,'#fff',fmt(price).replace('$',''))}
+}
+const ro=new ResizeObserver(draw);ro.observe(fig);
+$('coins').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.dataset.c!==coin)start(b.dataset.c)});
+$('filt').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;minN=+b.dataset.v;try{localStorage.setItem('tw-filt',minN)}catch(x){}tapeQ=tapeQ.filter(t=>t.n>=minN);tapeDirty=true;renderCoins();renderTape()});
+$('snd').addEventListener('click',()=>{sound=!sound;const b=$('snd');b.textContent=sound?'Alerts on':'Alerts off';b.setAttribute('aria-pressed',sound);
+  if(sound){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission().catch(()=>{})}catch(e){}toast('Sound alerts on when the call flips')}});
+setInterval(tick,1000);setInterval(()=>{const n=Date.now(),c=comp(n);if(c!=null)secs.set(Math.floor(n/1e3),c);renderTape()},250);
+start(coin);
+}
+</script>
+</body></html>
